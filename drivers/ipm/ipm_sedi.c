@@ -152,7 +152,7 @@ static int ipm_sedi_send(const struct device *dev,
 	if (!atomic_test_bit(&ipm->status, IPM_PEER_READY_BIT)) {
 		LOG_WRN("peer is not ready");
 		ret = -EBUSY;
-		goto write_err;
+		goto func_out;
 	}
 
 	/* write data regs */
@@ -162,7 +162,7 @@ static int ipm_sedi_send(const struct device *dev,
 		if (sedi_ret != SEDI_DRIVER_OK) {
 			LOG_ERR("ipm write data fail on device: %p", dev);
 			ret = -EBUSY;
-			goto write_err;
+			goto func_out;
 		}
 	}
 
@@ -173,20 +173,20 @@ static int ipm_sedi_send(const struct device *dev,
 	if (sedi_ret != SEDI_DRIVER_OK) {
 		LOG_ERR("ipm write doorbell fail on device: %p", dev);
 		ret = -EBUSY;
+		atomic_clear_bit(&ipm->status, IPM_WRITE_IN_PROC_BIT);
 		goto func_out;
 	}
 
 	/* wait for busy-bit-consumed interrupt */
 	ret = k_sem_take(&ipm->device_write_msg_sem, K_MSEC(IPM_TIMEOUT_MS));
+	atomic_clear_bit(&ipm->status, IPM_WRITE_IN_PROC_BIT);
 	if (ret) {
+		k_sem_reset(&ipm->device_write_msg_sem);
 		LOG_WRN("ipm write timeout on device: %p", dev);
 		sedi_ipc_write_dbl(device, 0);
 	}
 
 func_out:
-	atomic_clear_bit(&ipm->status, IPM_WRITE_IN_PROC_BIT);
-
-write_err:
 	clear_ipm_dev_busy(dev, true);
 	k_mutex_unlock(&ipm->device_write_lock);
 	if (ret == 0) {
